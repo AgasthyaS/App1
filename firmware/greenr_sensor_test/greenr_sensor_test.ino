@@ -162,14 +162,14 @@
 #include <esp_flash.h>
 
 // ─────────── results ───────────
-enum Status : uint8_t { PASS, WARN, FAIL, SKIP };
+enum Status : uint8_t { ST_PASS, ST_WARN, ST_FAIL, ST_SKIP };   // ST_ prefix: the ESP32 core 3.x already defines FAIL
 struct Result { const char* name; Status st; String detail; String fix; };
 struct Adc { int med, lo, hi; };                 // a soil reading: median and the range of 9 samples
 Result results[14];
 int nResults = 0;
 
 const char* label(Status s){
-  return s == PASS ? "PASS" : s == WARN ? "WARN" : s == FAIL ? "FAIL" : "SKIP";
+  return s == ST_PASS ? "PASS" : s == ST_WARN ? "WARN" : s == ST_FAIL ? "FAIL" : "SKIP";
 }
 
 String fmt(const char* f, ...){
@@ -184,7 +184,7 @@ String fmt(const char* f, ...){
 void report(const char* name, Status st, const String& detail, const String& fix = String()){
   if (nResults < (int)(sizeof(results) / sizeof(results[0]))) results[nResults++] = { name, st, detail, fix };
   Serial.printf("  %s  %-16s %s\n", label(st), name, detail.c_str());
-  if (st != PASS && fix.length()) Serial.printf("        Fix: %s\n", fix.c_str());
+  if (st != ST_PASS && fix.length()) Serial.printf("        Fix: %s\n", fix.c_str());
 }
 
 void section(const char* title){ Serial.printf("\n── %s ──\n", title); }
@@ -269,17 +269,17 @@ void testBoard(){
                 resetName(why), (unsigned)ESP.getCpuFreqMHz(), (unsigned)(ESP.getFreeHeap() / 1024));
 
   if (mb < 4)
-    report("Board", FAIL, fmt("%s v%u.%u · only %u MB flash", ESP.getChipModel(), rev / 100, rev % 100, mb),
+    report("Board", ST_FAIL, fmt("%s v%u.%u · only %u MB flash", ESP.getChipModel(), rev / 100, rev % 100, mb),
            "The real sensor code needs a board with 4 MB of flash (the ESP32-C3 Super Mini has 4 MB).");
   else
-    report("Board", PASS, fmt("%s v%u.%u · %u MB flash", ESP.getChipModel(), rev / 100, rev % 100, mb));
+    report("Board", ST_PASS, fmt("%s v%u.%u · %u MB flash", ESP.getChipModel(), rev / 100, rev % 100, mb));
 
   if (why == ESP_RST_BROWNOUT)
-    report("USB power", FAIL, "the board browned out: its supply dipped too low",
+    report("USB power", ST_FAIL, "the board browned out: its supply dipped too low",
            "Use another USB-C cable or another USB port on the computer — not an unpowered hub. "
            "Check nothing joins the 3V3 rail to the GND rail.");
   else
-    report("USB power", PASS, String(HWCDC::isPlugged() ? "from a computer" : "USB") +
+    report("USB power", ST_PASS, String(HWCDC::isPlugged() ? "from a computer" : "USB") +
            " · no battery needed");
 }
 
@@ -290,19 +290,19 @@ void testBattery(){
   for (int i = 0; i < 16; i++){ sum += analogReadMilliVolts(BAT_PIN); delay(2); }
   int mv = (int)lroundf((sum / 16.0f) * BAT_DIVIDER);
   if (mv < 2500)
-    report("Battery", FAIL, fmt("%d mV — no battery seen", mv),
+    report("Battery", ST_FAIL, fmt("%d mV — no battery seen", mv),
            "HAS_BATTERY is 1 but no cell is measured. Running from USB only? Set HAS_BATTERY 0 here AND "
            "in greenr_sensor_c3 — an empty GPIO1 reads random voltages.");
   else if (mv > 4350)
-    report("Battery", FAIL, fmt("%d mV — too high for one lithium cell", mv),
+    report("Battery", ST_FAIL, fmt("%d mV — too high for one lithium cell", mv),
            "The two divider resistors must be equal (100 kΩ + 100 kΩ), midpoint to GPIO1.");
   else if (mv < 3400)
-    report("Battery", WARN, fmt("%d mV — low", mv),
+    report("Battery", ST_WARN, fmt("%d mV — low", mv),
            "Charge it. Below 3.40 V the real sensor skips Wi-Fi to protect the cell.");
   else
-    report("Battery", PASS, fmt("%d mV", mv));
+    report("Battery", ST_PASS, fmt("%d mV", mv));
 #else
-  report("Battery", SKIP, "none fitted (HAS_BATTERY 0) — USB power is all it needs");
+  report("Battery", ST_SKIP, "none fitted (HAS_BATTERY 0) — USB power is all it needs");
 #endif
 }
 
@@ -367,18 +367,18 @@ void testI2C(){
     startBus(I2C_SDA, I2C_SCL);
     nFound = 0;                                  // unusable as wired, whatever the swapped scan saw
     if (swapped)
-      report("I2C wiring", FAIL, "SDA and SCL are swapped",
+      report("I2C wiring", ST_FAIL, "SDA and SCL are swapped",
              "Swap the wires on GPIO6 and GPIO7: every SDA goes to GPIO6, every SCL to GPIO7.");
     else if (!sda && !scl)
-      report("I2C wiring", FAIL, "no sensor board has power, or none is connected",
+      report("I2C wiring", ST_FAIL, "no sensor board has power, or none is connected",
              "Board 3V3 → 3V3 rail, board GND → GND rail; AHT10 VIN and BH1750 VCC → 3V3 rail; "
              "both their GNDs → GND rail.");
     else if (!sda || !scl)
-      report("I2C wiring", FAIL, fmt("%s reaches no sensor board", !sda ? "GPIO6 (SDA)" : "GPIO7 (SCL)"),
+      report("I2C wiring", ST_FAIL, fmt("%s reaches no sensor board", !sda ? "GPIO6 (SDA)" : "GPIO7 (SCL)"),
              !sda ? "Check the SDA wires: AHT10 SDA and BH1750 SDA → GPIO6."
                   : "Check the SCL wires: AHT10 SCL and BH1750 SCL → GPIO7.");
     else
-      report("I2C wiring", FAIL, "the boards have power but neither answers",
+      report("I2C wiring", ST_FAIL, "the boards have power but neither answers",
              "Check SDA → GPIO6 and SCL → GPIO7 at BOTH ends, and solder the boards' header pins.");
     return;
   }
@@ -392,8 +392,8 @@ void testI2C(){
     problem += "AHT10 answers at 0x39. ";
     fix += "Its address pad is bridged high; the real code expects 0x38 — undo the bridge or use another AHT10. ";
   }
-  if (problem.length()) report("I2C wiring", FAIL, problem, fix);
-  else                  report("I2C wiring", PASS, "SDA and SCL OK · " + list);
+  if (problem.length()) report("I2C wiring", ST_FAIL, problem, fix);
+  else                  report("I2C wiring", ST_PASS, "SDA and SCL OK · " + list);
 }
 
 // ─────────── 3. AHT10 ───────────
@@ -402,12 +402,12 @@ float ahtT = NAN, ahtH = NAN;
 void testAht(){
   uint8_t addr = onBus(AHT_ADDR) ? AHT_ADDR : onBus(AHT_ADDR_ALT) ? AHT_ADDR_ALT : 0;
   if (!addr){
-    report("AHT10", FAIL, "not found",
+    report("AHT10", ST_FAIL, "not found",
            "VIN → 3V3 rail, GND → GND rail, SDA → GPIO6, SCL → GPIO7. Solder its header pins.");
     return;
   }
   if (!aht.begin(&Wire, 0, addr)){
-    report("AHT10", FAIL, fmt("answers at 0x%02X but will not start", addr),
+    report("AHT10", ST_FAIL, fmt("answers at 0x%02X but will not start", addr),
            "Unplug the USB for 5 s and try again. Still failing? Test it alone: unplug the BH1750's "
            "SDA and SCL — some AHT10s misbehave on a shared bus.");
     return;
@@ -423,25 +423,25 @@ void testAht(){
     delay(300);
   }
   if (!ok){
-    report("AHT10", FAIL, "starts, but every reading failed",
+    report("AHT10", ST_FAIL, "starts, but every reading failed",
            "A loose SDA, SCL or power wire — solder or reseat the AHT10's pins.");
     return;
   }
   if (ahtH < 0.5f || ahtH > 99.5f || ahtT < -20 || ahtT > 70){
-    report("AHT10", FAIL, fmt("reads %.1f °C, %.1f %%RH — impossible indoors", ahtT, ahtH),
+    report("AHT10", ST_FAIL, fmt("reads %.1f °C, %.1f %%RH — impossible indoors", ahtT, ahtH),
            "A stuck AHT10 reads 0 %RH or −50 °C. Unplug the USB for 5 s; if it repeats, replace the AHT10.");
     return;
   }
   ahtOk = true;
   if (ok < 5)
-    report("AHT10", WARN, fmt("%.1f °C · %.1f %%RH, but %d of 5 readings failed", ahtT, ahtH, 5 - ok),
+    report("AHT10", ST_WARN, fmt("%.1f °C · %.1f %%RH, but %d of 5 readings failed", ahtT, ahtH, 5 - ok),
            "Usually a loose wire — solder or reseat the AHT10's pins.");
   else if (tHi - tLo > 1.5f || hHi - hLo > 5)
-    report("AHT10", WARN, fmt("%.1f °C · %.1f %%RH, but it jumped %.1f–%.1f °C, %.1f–%.1f %%RH in 1.5 s",
+    report("AHT10", ST_WARN, fmt("%.1f °C · %.1f %%RH, but it jumped %.1f–%.1f °C, %.1f–%.1f %%RH in 1.5 s",
                               ahtT, ahtH, tLo, tHi, hLo, hHi),
            "Usually a loose wire — solder or reseat the AHT10's pins.");
   else
-    report("AHT10", PASS, fmt("%.1f °C · %.1f %%RH", ahtT, ahtH));
+    report("AHT10", ST_PASS, fmt("%.1f °C · %.1f %%RH", ahtT, ahtH));
 }
 
 // ─────────── 4. BH1750 ───────────
@@ -450,13 +450,13 @@ float bhLux = -1;
 void testBh(){
   uint8_t addr = onBus(BH1750_ADDR) ? BH1750_ADDR : onBus(BH1750_ADDR_ALT) ? BH1750_ADDR_ALT : 0;
   if (!addr){
-    report("BH1750", FAIL, "not found",
+    report("BH1750", ST_FAIL, "not found",
            "VCC → 3V3 rail, GND → GND rail, SDA → GPIO6, SCL → GPIO7, ADDR → nothing. Its pins read "
            "VCC GND SCL SDA ADDR — SCL comes first, go by the labels. Solder its header pins.");
     return;
   }
   if (!lightMeter.begin(BH1750::ONE_TIME_HIGH_RES_MODE, addr, &Wire)){
-    report("BH1750", FAIL, fmt("answers at 0x%02X but will not start", addr),
+    report("BH1750", ST_FAIL, fmt("answers at 0x%02X but will not start", addr),
            "Reseat its wires, unplug the USB for 5 s and try again.");
     return;
   }
@@ -466,16 +466,16 @@ void testBh(){
     if (l >= 0){ ok++; bhLux = l; }
   }
   if (!ok){
-    report("BH1750", FAIL, "starts, but every reading failed",
+    report("BH1750", ST_FAIL, "starts, but every reading failed",
            "A loose SDA or SCL wire — solder or reseat the BH1750's pins.");
     return;
   }
   bhOk = true;
   if (ok < 3)
-    report("BH1750", WARN, fmt("%.0f lux, but %d of 3 readings failed", bhLux, 3 - ok),
+    report("BH1750", ST_WARN, fmt("%.0f lux, but %d of 3 readings failed", bhLux, 3 - ok),
            "Usually a loose wire — solder or reseat the BH1750's pins.");
   else
-    report("BH1750", PASS, fmt("%.0f lux%s", bhLux, bhLux > 40000 ? " (very bright — extended range used)" : ""));
+    report("BH1750", ST_PASS, fmt("%.0f lux%s", bhLux, bhLux > 40000 ? " (very bright — extended range used)" : ""));
 }
 
 // ─────────── 5. soil probe ───────────
@@ -515,39 +515,39 @@ void testSoil(){
                 on.med, mv / 1000.0f, on2.med, spread);
 
   if (on.med < SOIL_DISCONNECTED){
-    report("Soil probe", FAIL, fmt("no signal (reads %d)", on.med),
+    report("Soil probe", ST_FAIL, fmt("no signal (reads %d)", on.med),
            "AOUT → GPIO3, VCC → GPIO10, GND → GND rail. If all three are right, look at the 8-pin chip "
            "on the probe: TLC555 works on 3.3 V; NE555 needs 5 V and reads nothing here — use another probe.");
     return;
   }
   if (abs(on.med - off.med) < 100 && spread > 150){
-    report("Soil probe", FAIL, fmt("GPIO3 is floating (reads jump %d–%d)", on.lo, on.hi),
+    report("Soil probe", ST_FAIL, fmt("GPIO3 is floating (reads jump %d–%d)", on.lo, on.hi),
            "The probe's AOUT wire isn't reaching GPIO3 — reseat both ends.");
     return;
   }
   soilOk = true;
   soilAir = on2.med;
   if (!switched)
-    report("Soil probe", WARN, fmt("reads %d, but stays powered with GPIO10 off (%d)", on2.med, off.med),
+    report("Soil probe", ST_WARN, fmt("reads %d, but stays powered with GPIO10 off (%d)", on2.med, off.med),
            "Its VCC (red) wire is on 3V3 or 5V. Move it to GPIO10: the real code powers the probe only "
            "while it reads.");
   else if (spread > 120 || drift > 150)
-    report("Soil probe", WARN, fmt("reads %d, but jumps by %d", on2.med, max(spread, drift)),
+    report("Soil probe", ST_WARN, fmt("reads %d, but jumps by %d", on2.med, max(spread, drift)),
            "A loose AOUT or GND wire — push the probe's connector fully home and keep the probe still.");
   else if (soilSticky)
-    report("Soil probe", WARN, fmt("reads %d, but holds its reading with the power off", on2.med),
+    report("Soil probe", ST_WARN, fmt("reads %d, but holds its reading with the power off", on2.med),
            "Wiring is right. Some cheap probes lack the resistor that lets the reading fall, so it "
            "sticks and never shows the soil getting wetter. The water check below tells you for sure.");
   else if (on2.med >= 4090)
-    report("Soil probe", WARN, "at the top of the scale (4095)",
+    report("Soil probe", ST_WARN, "at the top of the scale (4095)",
            "Some probes do this in dry air. If it stays at 4095 in the water check below, check the "
            "probe's GND wire, and that AOUT isn't touching 3V3.");
   else if (on2.med < SOIL_AIR_LOW)
-    report("Soil probe", WARN, fmt("reads %d — low for a probe in air", on2.med),
+    report("Soil probe", ST_WARN, fmt("reads %d — low for a probe in air", on2.med),
            "Is it in soil or wet? Take it out, wipe it dry and press RST. In dry air most probes read "
            "2000–3500 (water about 1400).");
   else
-    report("Soil probe", PASS, fmt("%d in air (%.2f V) · power switched by GPIO10 · steady", on2.med, mv / 1000.0f));
+    report("Soil probe", ST_PASS, fmt("%d in air (%.2f V) · power switched by GPIO10 · steady", on2.med, mv / 1000.0f));
 }
 
 // ─────────── 6. Wi-Fi radio ───────────
@@ -558,7 +558,7 @@ void testWifi(){
   WiFi.setTxPower(WIFI_TX_POWER);                // the real code's power setting
   int16_t n = WiFi.scanNetworks();
   if (n <= 0){
-    report("Wi-Fi radio", FAIL, n == 0 ? "no networks seen" : "scan failed",
+    report("Wi-Fi radio", ST_FAIL, n == 0 ? "no networks seen" : "scan failed",
            "Move closer to the router and press RST. Only 2.4 GHz networks show (the C3 can't use 5 GHz). "
            "If none ever show, the board's antenna is faulty.");
   } else {
@@ -577,12 +577,12 @@ void testWifi(){
     }
     if (n > 8) Serial.printf("      … and %d more\n", n - 8);
     Serial.println("      Your home Wi-Fi must be in this list. Weaker than -80 dBm will be unreliable.");
-    report("Wi-Fi radio", PASS, fmt("%d networks · strongest %d dBm", (int)n, (int)WiFi.RSSI(idx[0])));
+    report("Wi-Fi radio", ST_PASS, fmt("%d networks · strongest %d dBm", (int)n, (int)WiFi.RSSI(idx[0])));
   }
   WiFi.scanDelete();
   WiFi.mode(WIFI_OFF);
 #else
-  report("Wi-Fi radio", SKIP, "WIFI_SCAN is 0");
+  report("Wi-Fi radio", ST_SKIP, "WIFI_SCAN is 0");
 #endif
 }
 
@@ -590,11 +590,11 @@ void testWifi(){
 bool timeLeft(uint32_t t0){ return millis() - t0 < GUIDE_SECONDS * 1000UL; }
 
 void guideLight(){
-  if (!bhOk){ report("Light reacts", SKIP, "BH1750 not working"); return; }
+  if (!bhOk){ report("Light reacts", ST_SKIP, "BH1750 not working"); return; }
   Serial.printf("\n  ▶ LIGHT: cover the BH1750 with your finger — or, in a dark room, shine your phone's "
                 "torch on it. (%d s)\n", GUIDE_SECONDS);
   float base = readLux(), now = base;
-  if (base < 0){ report("Light reacts", WARN, "reading failed", "Reseat the BH1750's wires."); return; }
+  if (base < 0){ report("Light reacts", ST_WARN, "reading failed", "Reseat the BH1750's wires."); return; }
   bool ok = false;
   uint32_t t0 = millis(), shown = 0;
   while (timeLeft(t0)){
@@ -604,17 +604,17 @@ void guideLight(){
     if ((base >= 10 && now <= base * 0.5f) || now >= base * 2 + 20){ ok = true; break; }
     delay(100);
   }
-  if (ok) report("Light reacts", PASS, fmt("%.0f → %.0f lux", base, now));
-  else    report("Light reacts", WARN, fmt("no change seen (%.0f lux)", now),
+  if (ok) report("Light reacts", ST_PASS, fmt("%.0f → %.0f lux", base, now));
+  else    report("Light reacts", ST_WARN, fmt("no change seen (%.0f lux)", now),
                  "Missed it? Press RST to run again. If you did cover it, the BH1750 isn't sensing.");
 }
 
 void guideBreath(){
-  if (!ahtOk){ report("Humidity reacts", SKIP, "AHT10 not working"); return; }
+  if (!ahtOk){ report("Humidity reacts", ST_SKIP, "AHT10 not working"); return; }
   Serial.printf("\n  ▶ HUMIDITY: breathe slowly onto the AHT10 from close up, 3 or 4 breaths. (%d s)\n",
                 GUIDE_SECONDS);
   float t0v, h0v, t = NAN, h = NAN;
-  if (!readClimate(&t0v, &h0v)){ report("Humidity reacts", WARN, "reading failed", "Reseat the AHT10's wires."); return; }
+  if (!readClimate(&t0v, &h0v)){ report("Humidity reacts", ST_WARN, "reading failed", "Reseat the AHT10's wires."); return; }
   t = t0v; h = h0v;
   bool ok = false;
   uint32_t t0 = millis(), shown = 0;
@@ -625,13 +625,13 @@ void guideBreath(){
     if (h - h0v >= 3.0f || t - t0v >= 1.0f){ ok = true; break; }
     delay(400);
   }
-  if (ok) report("Humidity reacts", PASS, fmt("%.1f → %.1f %%RH", h0v, h));
-  else    report("Humidity reacts", WARN, fmt("no change seen (%.1f %%RH)", h),
+  if (ok) report("Humidity reacts", ST_PASS, fmt("%.1f → %.1f %%RH", h0v, h));
+  else    report("Humidity reacts", ST_WARN, fmt("no change seen (%.1f %%RH)", h),
                  "Missed it? Press RST to run again. If you did breathe on it, the AHT10 isn't sensing.");
 }
 
 void guideProbe(){
-  if (!soilOk){ report("Probe reacts", SKIP, "soil probe not working"); return; }
+  if (!soilOk){ report("Probe reacts", ST_SKIP, "soil probe not working"); return; }
   Serial.printf("\n  ▶ SOIL PROBE: dip it in a glass of water up to its line (keep the electronics at the top "
                 "dry) — or grip its lower half firmly in your fist. (%d s)\n", GUIDE_SECONDS);
   digitalWrite(SENSOR_PWR, HIGH);
@@ -647,8 +647,8 @@ void guideProbe(){
   }
   if (ok){ delay(1500); now = readAdc(SOIL_PIN).med; }   // let it settle for the reported value
   digitalWrite(SENSOR_PWR, LOW);
-  if (ok) report("Probe reacts", PASS, fmt("%d → %d (%s)", base, now, now < base ? "lower = wetter" : "higher = drier"));
-  else    report("Probe reacts", WARN, fmt("no change seen (%d)", now),
+  if (ok) report("Probe reacts", ST_PASS, fmt("%d → %d (%s)", base, now, now < base ? "lower = wetter" : "higher = drier"));
+  else    report("Probe reacts", ST_WARN, fmt("no change seen (%d)", now),
                  soilSticky ? "If you did wet it: this probe's reading sticks (see Soil probe above) — "
                               "it can't show watering. Use another probe."
                             : "Missed it? Press RST to run again. If you did wet it, the probe isn't "
@@ -667,8 +667,8 @@ void guideBoot(){
   }
   uint32_t r0 = millis();
   while (ok && digitalRead(BOOT_BTN) == LOW && millis() - r0 < 10000) delay(10);
-  if (ok) report("BOOT button", PASS, "works (the real sensor uses it to forget its Wi-Fi)");
-  else    report("BOOT button", WARN, "not pressed in time",
+  if (ok) report("BOOT button", ST_PASS, "works (the real sensor uses it to forget its Wi-Fi)");
+  else    report("BOOT button", ST_WARN, "not pressed in time",
                  "Missed it? Press RST to run again. The real sensor uses this button to forget its Wi-Fi.");
 }
 
@@ -679,9 +679,9 @@ void printSummary(){
   for (int i = 0; i < nResults; i++){
     const Result& r = results[i];
     Serial.printf("  %s  %-16s %s\n", label(r.st), r.name, r.detail.c_str());
-    if (r.st != PASS && r.fix.length()) Serial.printf("        Fix: %s\n", r.fix.c_str());
-    if (r.st == FAIL) fails++;
-    if (r.st == WARN) warns++;
+    if (r.st != ST_PASS && r.fix.length()) Serial.printf("        Fix: %s\n", r.fix.c_str());
+    if (r.st == ST_FAIL) fails++;
+    if (r.st == ST_WARN) warns++;
   }
   Serial.println("------------------------------------------------");
   if (fails)
